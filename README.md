@@ -1,6 +1,6 @@
 # AMSHiNet
 
-[AMSHiNet.ipynb](AMSHiNet.ipynb) runs a trained YOLOv8 detector on high-resolution images. It uses the sizes of objects detected in the full image to choose a grid, then uses the number of detections in each grid cell to decide where to run finer slices. The notebook includes a VisDrone example and two ways to evaluate the merged detections against COCO ground truth.
+[AMSHiNet.ipynb](AMSHiNet.ipynb) runs a trained YOLOv8 detector on high-resolution images. It uses the sizes of objects detected in the full image to choose a grid, then uses the number of detections in each grid cell to decide where to run finer slices. The notebook includes scripts to run inference and evaluation.
 
 For a visual overview, see [Supplementary Material A](Supplementary_Material_A.pdf). To run the notebook, start with [Setup](#setup). If you already have predictions, go to [Evaluation](#evaluation).
 
@@ -36,25 +36,13 @@ Padding gives the detector context beyond each cell. To limit duplicates, a coar
 
 ## Setup
 
-Use the directory containing `AMSHiNet.ipynb` as the working directory. The saved notebook records Python 3.10.18, PyTorch 2.6.0+cu124, and CUDA 12.4. Install a matching PyTorch and torchvision pair for your hardware. In the same Python environment, install the remaining dependencies and launch Jupyter.
+Use the directory containing `AMSHiNet.ipynb` as the working directory. The pipeline is implemented using Python 3.10.18, PyTorch 2.6.0+cu124, and CUDA 12.4. Install a matching PyTorch and torchvision pair for your hardware. In the same Python environment, install the remaining dependencies and launch Jupyter.
 
 ```sh
 python -m pip install jupyterlab ultralytics numpy pillow opencv-python tqdm ensemble-boxes pycocotools
 python -m jupyter lab AMSHiNet.ipynb
+python -m pip install sahi==0.11.20
 ```
-
-**SAHI compatibility matters.** Use the project's compatible SAHI build in the notebook kernel. This folder includes neither that build nor a version pin. The import cell references `get_prediction_batched`, `get_sliced_prediction_batched`, and `sahi.postprocess.ensemble_boxes_wbf`. The inference function also passes `postprocess_min_area=16` to `get_sliced_prediction`. The [upstream SAHI function](https://github.com/obss/sahi/blob/main/sahi/predict.py) lacks that keyword. Installing standard SAHI alone can therefore lead to an import error or a failure on the first fine slice.
-
-<details>
-<summary>Optional fallback for trying the workflow with SAHI 0.11.20</summary>
-
-If you do not have the original build, install `python -m pip install sahi==0.11.20` in a separate environment with the dependencies above. In a **copy** of the notebook, make these changes.
-
-1. Replace the `from sahi.predict import ...` line with `from sahi.predict import get_prediction, get_sliced_prediction`.
-2. Remove both imports of `weighted_boxes_fusion`. The pipeline uses NMS.
-3. Remove `postprocess_min_area=16,` from the fine-slice call. This drops the requested minimum-area setting and may change detections. Use the original build for comparisons with the reported experiments.
-
-</details>
 
 ### Inputs
 
@@ -67,7 +55,7 @@ Supply the trained checkpoint, validation images, and COCO annotation files sepa
 | Training annotations | `../VisDrone/annotations/visdrone_coco_train.json` | Density percentiles |
 | Validation annotations | `../VisDrone/annotations/visdrone_coco_val.json` | Image IDs for export and ground truth for evaluation |
 
-The image scan accepts `.jpg`, `.jpeg`, `.png`, and `.tif` without searching subfolders. Each filename stem must match a unique `images[].file_name` stem in the validation JSON. For example, `images/frame_001.jpg` maps to `frame_001`. Check that the detector's class IDs match the COCO category IDs. The exporter copies them directly.
+The image scan accepts `.jpg`, `.jpeg`, `.png`, and `.tif` without searching subfolders. Each filename stem must match a unique `images[].file_name` stem in the validation JSON.
 
 ## Run inference
 
@@ -90,10 +78,6 @@ predict_multilevel_fine_sliced_images_nms_improved(
     base_slice_size=slice_size,
 )
 ```
-
-The example overrides the function's default slice size of 512 pixels. The final NMS call fixes IoU at 0.50, so changing the function's `iou_threshold` argument alone has no effect. The function does not use `skip_box_threshold`.
-
-For visualizations only, set `gt_json_path = None`. This also bypasses training-percentile calculation and sets all thresholds to zero. Every crop then qualifies for 25% overlap, and the notebook skips COCO export.
 
 ### Find the output
 
@@ -139,4 +123,4 @@ sahi coco evaluate --dataset_json_path "../VisDrone/annotations/visdrone_coco_va
 
 The [SAHI COCO evaluator](https://github.com/obss/sahi/blob/main/sahi/scripts/coco_evaluation.py) reports bounding-box average precision (AP) and average recall (AR). Overall AP averages IoU thresholds from 0.50 through 0.95. AP50 and AP75 use individual thresholds. Compare the small-object AP and AR rows to assess performance on small targets.
 
-Use ground truth for the same image set you processed. For a subset run, use a matching subset of the validation annotations. If the scores look unexpectedly low, check the exported `image_id` and `category_id` values against the validation JSON first.
+Use ground truth for the same image set you processed. For a subset run, use a matching subset of the validation annotations.
